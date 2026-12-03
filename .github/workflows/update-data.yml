@@ -2,11 +2,12 @@ name: Update data
 
 on:
   schedule:
-    # Every 3 hours (GitHub schedules are in UTC). Each run pulls the latest
-    # NBM run (CONUS, Alaska, Hawaii, Puerto Rico), HRRR smoke, NWS fire alerts,
-    # AirNow, EPA areas, ERC/BI, perimeters, GACCs and PSAs, then republishes.
-    - cron: "37 */3 * * *"
-  workflow_dispatch:
+    # GitHub sometimes delays or silently drops scheduled runs when it's busy (often during
+    # US daytime). So this checks EVERY hour, and the "check" job only lets the full update run
+    # when the live site's data is more than 2 hours old. Result: an update about every 3 hours,
+    # and a dropped run is made up within the next hour. (GitHub schedules are in UTC.)
+    - cron: "37 * * * *"
+  workflow_dispatch:      # "Run workflow" button: always runs the full update
   push:
     branches: [main]
     paths: ["index.html", "fetch_data.py", ".github/workflows/update-data.yml"]
@@ -21,7 +22,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.age.outputs.run }}
+    steps:
+      - name: Is an update due?
+        id: age
+        run: |
+          # Manual runs and file uploads always update.
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "Triggered by ${{ github.event_name }}: running the full update."
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/manifest.json"
+          gen=$(curl -fsSL --max-time 30 "$url" | python3 -c 'import sys, json; print(int(json.load(sys.stdin).get("generated", 0)))' 2>/dev/null || echo 0)
+          age_min=$(( ( $(date +%s) - gen ) / 60 ))
+          if [ "$gen" -eq 0 ]; then
+            echo "Couldn't read the live site's data age: running the full update."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "$age_min" -ge 120 ]; then
+            echo "Live site data is $age_min minutes old: running the full update."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Live site data is only $age_min minutes old: skipping this hour (this is normal)."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: check
+    if: needs.check.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -57,3 +88,4 @@ jobs:
       - name: Publish to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
