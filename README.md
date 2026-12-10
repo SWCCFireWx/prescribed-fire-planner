@@ -124,7 +124,7 @@ This is not LVORI. Lavdas ADI and LVORI can be added once their published lookup
 provided (they are only published as chart images).
 
 ## How it works
-A GitHub Action (`.github/workflows/update-data.yml`) checks every hour and rebuilds when the live data is more than 2 hours old, so the site updates about every 3 hours. (GitHub sometimes delays or drops scheduled runs when it's busy; the hourly check makes up a missed run within the next hour.) It downloads only the needed
+A GitHub Action (`.github/workflows/update-data.yml`) checks twice an hour and rebuilds when the live data is 55 minutes old or more, so the site updates about every hour. GitHub sometimes runs its scheduled jobs hours late when it's busy, so `keep_updated.gs` (a Google Apps Script timer, set up once) also starts the workflow every hour and emails you if the site goes 3 hours without updating. It downloads only the needed
 fields from NOAA's public NBM and HRRR data on AWS, plus NWS alerts, AirNow, EPA and NIFC layers. It finds
 each map cell's time zone, packages everything with `index.html`, and publishes to GitHub Pages.
 Nothing is committed to the repository.
@@ -133,7 +133,8 @@ Nothing is committed to the repository.
 |---|---|
 | `index.html` | The web page |
 | `fetch_data.py` | Downloads and processes all data into `data/` |
-| `.github/workflows/update-data.yml` | Checks hourly; runs the script and publishes the site when the data is over 2 hours old |
+| `.github/workflows/update-data.yml` | Checks twice an hour; runs the script and publishes the site when the data is 55+ minutes old |
+| `keep_updated.gs` | Optional but recommended: run in Google Apps Script; starts the update hourly even when GitHub's scheduler is late (setup steps are at the top of the file) |
 | `create_feedback_form.gs` | Optional: run once in Google Apps Script to create the feedback form (not needed by the site) |
 
 ---
@@ -217,7 +218,7 @@ Open the run log (**Actions → the run → build → "Build site and data"**) a
 | Header shows "⚠ … h old" | Check the Actions tab; rerun **Update data** |
 | Run cancelled at 120 minutes | NOAA downloads slow; rerun. If frequent, raise `timeout-minutes` |
 | Many quick runs that only show a green **check** job | Normal: the hourly check found the data fresh and skipped the full update |
-| A morning or evening update is missing | GitHub occasionally drops scheduled runs when busy; the next hourly check catches it. To update right away: **Actions → Update data → Run workflow** |
+| Updates run late | GitHub's scheduler can run hours late when busy. Set up `keep_updated.gs` (it starts the update hourly from Google). To update right away: **Actions → Update data → Run workflow** |
 | Scheduled runs stopped | GitHub pauses schedules after 60 days with no repo activity: **Actions → Update data → Enable workflow** |
 
 ## Data sources

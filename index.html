@@ -376,7 +376,7 @@
       <input type="checkbox" id="onPop" data-k="pop" checked aria-label="Use precip chance criterion"><label for="cPop" id="rPop">Max precip chance (%)</label><input type="number" id="cPop" value="20" min="0" max="100">
       <input type="checkbox" id="onCwr" data-k="cwr" aria-label="Use wetting rain criterion"><label for="cCwr" id="rCwr">Max wetting rain, 24 h (%)</label><input type="number" id="cCwr" min="0" max="100">
       <input type="checkbox" id="onLtg" data-k="ltg" aria-label="Use lightning criterion"><label for="cLtg" id="rLtg">Max lightning chance (%)</label><input type="number" id="cLtg" min="0" max="100">
-      <input type="checkbox" id="onWind" data-k="wind" checked aria-label="Use wind criterion"><label for="cWind" id="lWind">Max 10-m wind</label><input type="number" id="cWind" value="15" min="0">
+      <input type="checkbox" id="onWind" data-k="wind" checked aria-label="Use wind criterion"><label for="cWind" id="lWind">Max 20-ft wind</label><input type="number" id="cWind" value="15" min="0">
       <input type="checkbox" id="onGust" data-k="gust" checked aria-label="Use gust criterion"><label for="cGust" id="lGust">Max gust</label><input type="number" id="cGust" value="25" min="0">
       <input type="checkbox" id="onRhMin" data-k="rhMin" checked aria-label="Use minimum RH criterion"><label for="cRhMin" id="rRhMin">Min RH (%)</label><input type="number" id="cRhMin" value="10" min="0" max="100">
       <input type="checkbox" id="onRhMax" data-k="rhMax" checked aria-label="Use maximum RH criterion"><label for="cRhMax" id="rRhMax">Max RH (%)</label><input type="number" id="cRhMax" value="100" min="0" max="100">
@@ -440,7 +440,7 @@
       <select id="themeSel"><option value="auto">Match my device</option><option value="light">Light</option><option value="dark">Dark</option></select>
       <label for="uVent" class="small">Ventilation</label><select id="uVent"></select>
       <label for="uWind" class="small">Wind</label><select id="uWind"></select>
-      <label for="uWH" class="small">Surface wind height</label><select id="uWH"><option value="10m">10 m (33 ft)</option><option value="20ft">20 ft (estimated)</option></select>
+      <label for="uWH" class="small">Surface wind height</label><select id="uWH"><option value="20ft">20 ft (fire standard)</option><option value="10m">10 m (33 ft), as forecast</option></select>
       <label for="uTemp" class="small">Temperature</label><select id="uTemp"></select>
       <label for="uHgt" class="small">Heights</label><select id="uHgt"></select>
       <label for="uPrecip" class="small">Precipitation</label><select id="uPrecip"></select>
@@ -557,7 +557,7 @@ const S = {
   M: null, times: [], dur: [], N: 0, D: {}, zones: [], t: 0, layer: "vent",
   tz1: "America/Denver", tz2: "", region: "conus",
   crit: null, critVer: 0, ventTh: VENT_DEFAULT.slice(), VENT: [], opacity: 0.65,
-  units: { vent: "kt-ft", wind: "mph", temp: "F", hgt: "ft", precip: "in", wh: "10m" }, cb: false, lite: false,
+  units: { vent: "kt-ft", wind: "mph", temp: "F", hgt: "ft", precip: "in", wh: "20ft" }, cb: false, lite: false,
   LH: [], DK: [], NK: [], dayKeys1: [], frames: new Map(), derived: new Map(), blocks: new Map(),
   point: null, playing: null, gacc: null, psa: null, erc: null, ercKeys: null, naa: null, air: null,
   alerts: [], alertSrc: "", alertCells: {}, alertMasks: new Map(),
@@ -2309,7 +2309,7 @@ function setZones(z1, z2) {
 function setUnits(u) {
   Object.assign(S.units, u); store("ussmoke.units", S.units);
   for (const [k2, sel] of [["vent", "uVent"], ["wind", "uWind"], ["temp", "uTemp"], ["hgt", "uHgt"], ["precip", "uPrecip"]]) $(sel).value = S.units[k2];
-  $("uWH").value = S.units.wh || "10m";
+  $("uWH").value = S.units.wh || "20ft";
   [...$("layerSel").options].forEach(o => { if (LAYERS[o.value]) o.text = LAYERS[o.value].label; });
   critToInputs(S.crit); setVentScale(S.ventTh);
   if (S.M) { render(); if (S.point) buildDetail(); renderUnits(); }
@@ -2355,7 +2355,7 @@ function writeHash() {
     p.set("z", `${S.tz1}|${S.tz2}`);
     p.set("c", [C.vcat, C.pop, Math.round(C.wind * 10) / 10, Math.round(C.gust * 10) / 10, C.rhMin, C.rhMax, +C.day, C.h0, C.h1, +(C.noAlerts !== false), C.maxSmoke == null ? "" : C.maxSmoke, C.tMin == null ? "" : Math.round(C.tMin), C.tMax == null ? "" : Math.round(C.tMax), (C.off || []).join("."), C.cwr == null ? "" : C.cwr, C.ltg == null ? "" : C.ltg, C.hdwMax == null ? "" : C.hdwMax].join("~"));
     p.set("s", S.ventTh.join("~"));
-    p.set("u", [S.units.vent, S.units.wind, S.units.temp, S.units.hgt, S.units.precip, S.units.wh || "10m"].join("~"));
+    p.set("u", [S.units.vent, S.units.wind, S.units.temp, S.units.hgt, S.units.precip, S.units.wh || "20ft"].join("~"));
     if (S.cb) p.set("cb", "1");
     history.replaceState(null, "", "#" + p.toString());
   }, 250);
@@ -2374,7 +2374,7 @@ function readHash() {
     off: x[13] ? x[13].split(".").filter(k => k in CRIT_KEYS) : [],
     cwr: x[14] ? +x[14] : null, ltg: x[15] ? +x[15] : null, hdwMax: x[16] ? +x[16] : null }; }
   if (p.get("s")) { const th = p.get("s").split("~").map(Number); if (th.length === 4 && th.every(v => !isNaN(v))) o.vscale = th; }
-  if (p.get("u")) { const x = p.get("u").split("~"); o.units = { vent: x[0], wind: x[1], temp: x[2], hgt: x[3], precip: x[4], wh: x[5] === "20ft" ? "20ft" : "10m" }; }
+  if (p.get("u")) { const x = p.get("u").split("~"); o.units = { vent: x[0], wind: x[1], temp: x[2], hgt: x[3], precip: x[4], wh: x[5] === "10m" ? "10m" : "20ft" }; }
   if (p.get("cb")) o.cb = true;
   return o;
 }
@@ -2447,7 +2447,7 @@ function renderInfo() {
   </ol>
 
   <h3 id="i-data">Data and updates</h3>
-  <p>The site rebuilds every 3 hours. This forecast: <b>${run}</b> · ${smk}.</p>
+  <p>The site rebuilds about every hour. This forecast: <b>${run}</b> · ${smk}. NOAA publishes the full 7-day NBM run only a few times a day, so the forecast itself changes less often; the hourly rebuilds pick up each new run soon after NOAA posts it, along with fresh HRRR smoke, alerts, AirNow and fire perimeters.</p>
   <p><b>Last updated</b> appears at the top of the page next to the coverage area. Click it for details (forecast runs, perimeters, the latest update run). It turns <b style="color:#c62828">red and says OUT OF DATE</b> when the data is more than ${STALE_H} hours old, the NBM run is more than ${NBM_STALE_H} hours old, or the latest update run failed. A failed run doesn't republish anything, so the page asks GitHub's public Actions status for the result; if GitHub can't be reached, the age checks still apply.</p>
   <table><thead><tr><th>Data</th><th>Source</th><th>Updates</th></tr></thead><tbody>
     <tr><td>Weather forecast (mixing height, transport wind, wind, gusts, temperature, RH, precipitation, wetting rain, lightning, sky cover)</td><td>NOAA National Blend of Models (NBM): 2.5-km CONUS, 3-km Alaska, Hawaii and Puerto Rico grids</td><td>Newest run every 3 h. Out to 7 days: hourly to 48 h, 3-hourly to 4 days, 6-hourly to 7 days</td></tr>
@@ -2479,7 +2479,7 @@ function renderInfo() {
   <h4>Confidence layers</h4>
   <p>NBM is built from many models; its <b>spread</b> (standard deviation) shows how much they disagree. Using a normal approximation, the page estimates:</p>
   <ul><li><b>Chance ventilation meets your minimum</b> (for example, 80% = 4 in 5 chance of at least your chosen category).</li>
-  <li><b>Chance surface wind stays under your max</b> (at 10 m, or 20 ft if chosen under Display).</li></ul>
+  <li><b>Chance surface wind stays under your max</b> (at 20 ft by default, or 10 m if chosen under Display).</li></ul>
   <p>If NBM doesn't provide the spread in a run, the layer says so.</p>
   ${rampHtml(LAYERS.conf_vent)}
 
@@ -2513,7 +2513,7 @@ function renderInfo() {
     <tr><td>Chance of precipitation</td><td>NBM chance of at least 0.01" during the forecast step ending at the selected time, out to 7 days. Early on that is a 1-hour period. Later, where NBM only gives 6- or 12-hour precipitation periods, it is the chance for the shortest NBM period covering that step, so it reads a bit higher than an hourly chance would.</td></tr>
     <tr><td>Precip total, next 24 h</td><td>Sum of NBM precipitation over the 24 hours after the selected time (${ul("precip")}), available through day 7. Where NBM only gives 6- or 12-hour totals, each total is spread evenly over its hours so the sums stay correct.</td></tr>
     <tr><td>Sky cover</td><td>NBM total cloud cover (%). Clouds affect drying, daytime heating and how strong the overnight inversion gets. The forecast summary describes it as sunny/clear (under 13%), mostly sunny/mostly clear (13–37%), partly cloudy (38–62%), mostly cloudy (63–87%), cloudy (88%+).</td></tr>
-    <tr><td>Surface wind, gusts</td><td>NBM forecasts wind and gusts at <b>10 m (33 ft)</b>. Under Display → Surface wind height you can show <b>20-ft winds</b> instead, the height used in burn plans and fire weather forecasts. They're estimated with the common conversion <b>20-ft wind = 10-m wind × 0.87</b> (10-m wind ÷ 1.15). Real 20-ft winds depend on terrain and vegetation; under a forest canopy, eye-level winds are lower still. Switching heights changes the numbers shown for wind criteria, not the threshold itself.</td></tr>
+    <tr><td>Surface wind, gusts</td><td>Shown at <b>20 ft</b> by default, the height used in burn plans and fire weather. NBM forecasts wind at <b>10 m (33 ft)</b>, the standard height for weather stations and models, so 20-ft winds are estimated with the common fire-weather conversion <b>20-ft wind = 10-m wind × 0.87</b> (the same as 10-m wind ÷ 1.15). For example, 15 mph at 10 m is about 13 mph at 20 ft. Gusts use the same factor. Real 20-ft winds depend on terrain and vegetation, and under a forest canopy eye-level (mid-flame) winds are lower still. To see the model's own 10-m values, choose Display → Surface wind height → 10 m; that changes the numbers shown, not your wind limits.</td></tr>
     <tr><td>Relative humidity</td><td>2-m RH (%).</td></tr>
     <tr><td>Daily minimum RH</td><td>Lowest RH on the selected day (midnight to midnight, local), usually mid-afternoon.</td></tr>
     <tr><td>Overnight RH recovery</td><td>Highest RH during the selected night (6 PM–8 AM local). Poor recovery (low overnight maximum) means fuels stay dry into the next day.</td></tr>
@@ -2531,7 +2531,7 @@ function renderInfo() {
     <li><b>Chance of precipitation:</b> at or below your maximum.</li>
     <li><b>Chance of wetting rain</b> (0.10 in or more): at or below your maximum (off by default; starts at 30%).</li>
     <li><b>Chance of lightning:</b> at or below your maximum (off by default; starts at 10%).</li>
-    <li><b>Surface wind</b> and <b>gusts:</b> at or below your maximums, at 10 m or 20 ft depending on Display → Surface wind height.</li>
+    <li><b>Surface wind</b> and <b>gusts:</b> at or below your maximums, at 20 ft (default) or 10 m depending on Display → Surface wind height.</li>
     <li><b>RH:</b> at or above your minimum and at or below your maximum (each can be turned off separately).</li>
     <li><b>Temperature:</b> within your minimum and maximum (off by default; checking one fills in 32 °F / 90 °F to start).</li>
     <li><b>Near-surface smoke:</b> at or below your maximum (off by default; starts at 35 µg/m³; only where HRRR smoke is available).</li>
@@ -2545,7 +2545,7 @@ function renderInfo() {
     <li><b>Hourly table:</b> every forecast step (ventilation, mixing height, transport and surface wind, precipitation, wetting rain and lightning chances, sky cover, temperature, RH, Hot-Dry-Windy, smoke) and whether it meets your criteria, or the first criterion that fails. Click a row to go to that time.</li>
     <li><b>Burn-day calendar:</b> one row per day and one cell per hour, in local time. ${sw("#2e9e44")} meets every criterion, ${sw("#f2c94c")} fails one, ${sw("#e67e22")} fails two or more, ${sw("#c0392b")} Red Flag Warning / Fire Weather Watch, hatched = outside your burn hours. Hover a cell to see which criteria fail; click it to move the map to that time. Steps 3–6 hours long fill each hour they cover.</li>
     <li><b>Forecast summary:</b> a plain-text summary for each day (6 AM–6 PM) and night (6 PM–6 AM): sky cover, precipitation, wetting rain and lightning chances, high/low temperature, humidity, wind and wind shifts, mixing height, transport wind, ventilation, overnight smoke settling, Hot-Dry-Windy, sunrise/sunset and the hours meeting your criteria. Copy it or download it as text for burn plans and briefings. It's automated model guidance, not an official forecast.</li>
-    <li><b>Wind shifts:</b> flagged when the surface wind direction turns <b>45° or more within about 3 hours</b> and the wind is at least 6 mph (10-m) afterward. Labeled a <b>possible front</b> when the temperature also drops 5 °F or more, or RH rises 15% or more. Shown as notes, as flags on burn windows (during the window or within 3 hours after), as ⇄ marks on the wind chart, and in the spot-style text.</li>
+    <li><b>Wind shifts:</b> flagged when the surface wind direction turns <b>45° or more within about 3 hours</b> and the wind afterward is at least about 5 mph at 20 ft (6 mph at 10 m). Labeled a <b>possible front</b> when the temperature also drops 5 °F or more, or RH rises 15% or more. Shown as notes, as flags on burn windows (during the window or within 3 hours after), as ⇄ marks on the wind chart, and in the spot-style text.</li>
     <li><b>Sunrise and sunset</b> (NOAA solar equations, about ±2 minutes) for each day.</li>
     <li><b>Charts:</b> ventilation and mixing height (with NBM spread); precipitation, wetting rain and lightning chances with winds; hourly temperature and RH; HRRR smoke. Green shading = hours meeting your criteria; a red strip = Red Flag Warning / Fire Weather Watch. Click a chart to move the map to that time.</li>
     <li><b>Potential burn windows</b> in local time, UTC and the area's time, with peak ventilation, temperature range, smoke drift direction and confidence.</li>
@@ -2576,7 +2576,7 @@ function renderInfo() {
     <li><b>Theme:</b> 🌙 / ☀️ in the top-right corner, or Display → Theme (Light, Dark, Match my device). Printing is always light.</li>
     <li><b>Colorblind-safe colors</b> and <b>Lite mode</b> (less data, for phones and slow connections).</li>
     <li><b>💬 Feedback</b> (top of the Planner tab, or the ⓘ overview): report a problem, suggest an idea or ask a question. The page can attach what you were looking at (a link to the exact view, the time, criteria and clicked point) so issues are easy to reproduce.</li>
-    <li><b>Surface wind height:</b> 10 m (33 ft) as forecast, or 20 ft (estimated as 10-m × 0.87).</li>
+    <li><b>Surface wind height:</b> 20 ft (default; estimated as 10-m wind × 0.87), or 10 m (33 ft) as forecast.</li>
     <li><b>My burn units:</b> save locations with their own prescriptions; export/import them to share.</li>
     <li><b>Burn unit outlines:</b> upload <b>KML, KMZ, GeoJSON</b> or a <b>zipped shapefile</b> (.shp, .shx, .dbf and .prj together). Each polygon becomes a unit, named from the file's name field. Projected shapefiles (UTM, Albers…) are converted using their .prj file. For an outlined unit the page samples the forecast across the unit (grid points inside it, or points along its edge for small units, up to 40) plus its center. <b>A burn window requires every sampled point to meet your criteria</b>; charts and tables show the unit's center. Files are read in your browser and never uploaded anywhere. Up to 50 polygons per file; very detailed outlines are simplified to 300 points.</li>
   </ul>
@@ -2595,10 +2595,10 @@ function renderInfo() {
 
 
 // ================================================================= "last updated" status
-// The site rebuilds every 3 hours. It's OUT OF DATE when the newest data is more than 6 hours old, the NBM run
+// The site rebuilds about every hour. It's OUT OF DATE when the newest data is more than 3 hours old, the NBM run
 // is more than 14 hours old, or GitHub reports that the latest update run failed (a failed run publishes
 // nothing, so the page asks GitHub's public Actions API; if that can't be reached, the age checks still apply).
-const STALE_H = 6, NBM_STALE_H = 14;
+const STALE_H = 3, NBM_STALE_H = 14;
 const agoTxt = h => h < 1 ? `${Math.max(1, Math.round(h * 60))} min ago` : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} days ago`;
 function setUpd(o) {
   const b = $("updPill"); b.classList.toggle("bad", !!o.bad);
@@ -2635,7 +2635,7 @@ async function updateStatus() {
   if (pu) lines.push(`<b>Fire perimeters:</b> ${zT(pu)}`);
   const missingDoms = ["conus", "ak", "hi", "pr"].filter(d => !S.D[d]);
   if (missingDoms.length) lines.push(`<span class="bad">Not in this update: ${missingDoms.map(d => FIXED_REGIONS[d].label).join(", ")}</span>`);
-  lines.push(`The site updates about every 3 hours. It's marked <b>out of date</b> if the data is over ${STALE_H} h old or the latest update failed.`);
+  lines.push(`The site updates about every hour. It's marked <b>out of date</b> if the data is over ${STALE_H} h old or the latest update failed.`);
   if (gh) lines.push(`<b>Latest update run:</b> ${gh.conclusion ? (failed ? `<span class="bad">failed</span>` : esc(gh.conclusion)) + (gh.at ? ` at ${longT(gh.at, myZ)}` : "") : "none yet"}${gh.running ? " · a new run is in progress" : ""}${gh.url ? ` · <a href="${esc(gh.url)}" target="_blank" rel="noopener">view run</a>` : ""}`);
   if (failed || stale) {
     lines.unshift(`<span class="bad">⚠ OUT OF DATE.</span> ${failed ? "The latest update failed, so this page is still showing older data." : "No successful update for a while."} Don't rely on these forecasts until it updates. Site maintainers: check the Actions tab.`);
@@ -2745,11 +2745,13 @@ function initUI(H) {
   };
 
   S.units = Object.assign(S.units, (H && H.units) || recall("ussmoke.units") || {});
+  // One-time switch to the fire-weather standard (20-ft winds) for people whose saved settings predate it.
+  if (!recall("ussmoke.wh20")) { if (!(H && H.units)) S.units.wh = "20ft"; store("ussmoke.wh20", 1); if (recall("ussmoke.units")) store("ussmoke.units", S.units); }
   for (const [k2, s2] of [["vent", "uVent"], ["wind", "uWind"], ["temp", "uTemp"], ["hgt", "uHgt"], ["precip", "uPrecip"]]) {
     $(s2).value = S.units[k2];
     $(s2).onchange = () => setUnits({ [k2]: $(s2).value });
   }
-  $("uWH").value = S.units.wh || "10m"; $("uWH").onchange = () => setUnits({ wh: $("uWH").value });
+  $("uWH").value = S.units.wh || "20ft"; $("uWH").onchange = () => setUnits({ wh: $("uWH").value });
   S.cb = (H && H.cb) || !!recall("ussmoke.cb"); $("cbChk").checked = S.cb; document.body.classList.toggle("cb", S.cb); $("cbChk").onchange = e => setCb(e.target.checked);
   const narrow = window.matchMedia("(max-width: 900px)").matches, lite = recall("ussmoke.lite");
   S.lite = lite == null ? narrow : lite; $("liteChk").checked = S.lite; $("liteChk").onchange = e => setLite(e.target.checked);
