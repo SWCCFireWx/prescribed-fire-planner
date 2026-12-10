@@ -2,12 +2,17 @@ name: Update data
 
 on:
   schedule:
-    # GitHub sometimes delays or silently drops scheduled runs when it's busy (often during
-    # US daytime). So this checks EVERY hour, and the "check" job only lets the full update run
-    # when the live site's data is more than 2 hours old. Result: an update about every 3 hours,
-    # and a dropped run is made up within the next hour. (GitHub schedules are in UTC.)
-    - cron: "37 * * * *"
-  workflow_dispatch:      # "Run workflow" button: always runs the full update
+    # Checks twice an hour; the "check" job runs the full update only when the live site's data
+    # is 55 minutes old or more, so the site updates about every hour. GitHub sometimes delays or
+    # drops scheduled runs when it's busy, so a Google Apps Script timer (keep_updated.gs) also
+    # starts this workflow every hour as a backup. (GitHub schedules are in UTC.)
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Update even if the data is less than an hour old"
+        type: boolean
+        default: true
   push:
     branches: [main]
     paths: ["index.html", "fetch_data.py", ".github/workflows/update-data.yml"]
@@ -31,8 +36,8 @@ jobs:
       - name: Is an update due?
         id: age
         run: |
-          # Manual runs and file uploads always update.
-          if [ "${{ github.event_name }}" != "schedule" ]; then
+          # File uploads and the "Run workflow" button (force) always update.
+          if [ "${{ github.event_name }}" = "push" ] || { [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force }}" != "false" ]; }; then
             echo "Triggered by ${{ github.event_name }}: running the full update."
             echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
@@ -42,11 +47,11 @@ jobs:
           if [ "$gen" -eq 0 ]; then
             echo "Couldn't read the live site's data age: running the full update."
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif [ "$age_min" -ge 120 ]; then
+          elif [ "$age_min" -ge 55 ]; then
             echo "Live site data is $age_min minutes old: running the full update."
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Live site data is only $age_min minutes old: skipping this hour (this is normal)."
+            echo "Live site data is only $age_min minutes old: skipping (this is normal)."
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -88,4 +93,3 @@ jobs:
       - name: Publish to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-
