@@ -1,0 +1,35 @@
+National Prescribed Fire Burn Planner (EXPERIMENTAL) - file package
+Packaged: December 14, 2026
+Repository: github.com/SWCCFireWx/prescribed-fire-planner
+Site:       https://swccfirewx.github.io/prescribed-fire-planner/
+
+As of this date, everything the site uses is already on GitHub and matches these files.
+This zip is a complete, dated backup. Use it to restore or set up the site from scratch.
+
+WHAT'S IN THIS ZIP
+  Goes on GitHub (the site uses these):
+    index.html                          The web page
+    fetch_data.py                       Downloads and processes the forecast data
+    README.md                           Instructions and troubleshooting
+    .github/workflows/update-data.yml   Hourly automatic update (GitHub Actions)
+  Google Apps Script (run in script.google.com, not needed on GitHub):
+    keep_updated.gs                     Backup hourly timer + email if the site goes 3 h without updating
+    create_feedback_form.gs             Feedback form setup (already done) + alert test tools
+
+RECENT CHANGES
+  Dec 10  Winds shown at 20 ft by default (20-ft = 10-m x 0.87); labels say "20-ft"
+  Dec 10  Updates about every hour; Google Apps Script backup timer for late GitHub runs;
+          "Updated" badge turns red after 3 hours
+  Dec 3   Hourly safety check for dropped GitHub scheduled runs
+  Nov 16  Feedback button (Google Form), forecast summary tab, burn unit outlines,
+          wetting rain (NBM QMD 24-h), lightning, sky cover, Hot-Dry-Windy, burn-day calendar,
+          point panel tabs, last-updated badge, dark-mode charts
+
+TO RESTORE OR REPLACE FILES ON GITHUB
+  1. Unzip this file on your computer.
+  2. Repository Code tab -> Add file -> Upload files -> drag in index.html, fetch_data.py,
+     README.md (and the .gs files if you want them stored there) -> Commit changes.
+  3. The workflow file lives in a hidden folder, so update it by hand:
+     open .github/workflows/update-data.yml on GitHub -> pencil -> replace everything with this
+     zip's copy -> Commit changes.
+  4. Actions tab: wait for green checks, then hard refresh the site (Ctrl+Shift+R / Cmd+Shift+R).
