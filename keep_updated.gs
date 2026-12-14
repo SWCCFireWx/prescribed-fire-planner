@@ -3,8 +3,9 @@
  *
  * GitHub's own scheduler sometimes runs hours late or skips runs when GitHub is busy. This script uses a
  * Google Apps Script timer (which runs reliably) to start the planner's "Update data" workflow every hour.
- * The workflow itself skips the work if the site was updated in the last hour, so nothing runs twice.
- * It can also email you if the site goes more than 3 hours without updating.
+ * The workflow itself skips the work unless the site's data is 2+ hours old, so the site still updates
+ * about every 3 hours, and a missed update is retried every hour until it succeeds. It can also email you if
+ * the site goes more than 9 hours without updating (the same point at which the page shows OUT OF DATE).
  *
  * ONE-TIME SETUP (about 10 minutes)
  *   A. Make a GitHub token that can ONLY start this repository's workflows:
@@ -36,7 +37,7 @@ const CONFIG = {
   branch: "main",
   siteData: "https://swccfirewx.github.io/prescribed-fire-planner/data/manifest.json",
   // Email if the site goes this many hours without updating (0 = never email). At most one email every 6 hours.
-  alertAfterHours: 3,
+  alertAfterHours: 9,
   alertEmail: "krista.king@usda.gov, carkrista95@gmail.com",
 };
 
@@ -53,7 +54,7 @@ function setupKeepUpdated() {
   pokeWorkflow();
 }
 
-// Runs every hour: asks GitHub to start the update (it skips itself if the data is under an hour old).
+// Runs every hour: asks GitHub to start the update (it skips itself unless the data is 2+ hours old).
 function pokeWorkflow() {
   const props = PropertiesService.getScriptProperties();
   const token = props.getProperty("GITHUB_TOKEN");

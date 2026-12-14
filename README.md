@@ -32,10 +32,10 @@ Smooth, interpolated maps at about 10–14 km.
 | Chance of wetting rain (≥ 0.10 in), 24-hour periods | NBM QMD probabilities (Lower 48) |
 | Daily minimum RH, overnight RH recovery (max RH) | NBM, per local day / night |
 | Hot-Dry-Windy Index, hourly and daily max | Surface approximation: vapor pressure deficit × 10-m wind, from NBM |
-| Mixing height, transport wind, precip chance, 24-h precip, surface wind, gusts, RH | NBM (wind at 10 m, or 20 ft = 10-m × 0.87) |
+| Mixing height, transport wind, precip chance, 24-h precip, 20-ft wind, 20-ft gusts, RH | NBM (20-ft wind = NBM 10-m wind × 0.87) |
 
 **Burn-window criteria** (editable, each with an on/off checkbox plus **All on / All off**): ventilation,
-max precip chance, max wetting rain chance, max lightning chance, max wind and gust (10 m or 20 ft), min RH,
+max precip chance, max wetting rain chance, max lightning chance, max 20-ft wind and gust, min RH,
 max RH, min/max temperature, max HRRR smoke, max Hot-Dry-Windy Index, burn hours, and excluding Red Flag
 Warning / Fire Weather Watch hours. Unchecked criteria are ignored everywhere.
 
@@ -75,10 +75,9 @@ Hot-Dry-Windy, overnight settling, sunrise/sunset) and a **CSV download** of the
 
 **Other tools**
 - **Last-updated badge** (top of the page): "Updated Mon 9:40 AM MST · 17 min ago". It turns **red and says
-  OUT OF DATE** if the data is more than 6 hours old, the NBM run is more than 14 hours old, or the latest
-  *Update data* run failed. A failed run publishes nothing, so the page checks GitHub's public Actions API
-  (cached 10 minutes per visitor); if that can't be reached, the age checks still apply. Click the badge
-  for details and a link to the run.
+  OUT OF DATE** only when the data is more than 9 hours old (or the NBM run is more than 24 hours old). A single
+  failed update doesn't turn it red (the next try is an hour later); the failure is listed when you click the
+  badge, along with a link to the run (from GitHub's public Actions API, cached 10 minutes per visitor).
 - **Point panel**: location and key facts, then the potential burn windows (click one to jump to it), then
   tabs: Calendar, Charts, Daily summary, Hourly table, Forecast summary. Charts use brighter colors in dark mode.
 - **Sidebar sections** fold open and closed (the page remembers which).
@@ -105,8 +104,7 @@ Hot-Dry-Windy, overnight settling, sunrise/sunset) and a **CSV download** of the
 - **Burn unit outlines**: upload KML, KMZ, GeoJSON or a zipped shapefile (projected shapefiles are converted
   using the .prj via proj4js, loaded only when needed). The forecast is sampled across each unit, and a window
   needs every sampled point to meet the criteria. Files are read in the browser and never uploaded.
-- **Display**: ventilation in kt-ft, m²/s or mph-ft; wind in mph, kt or m/s; surface wind height 10 m or
-  20 ft; °F/°C; ft/m; in/mm.
+- **Display**: ventilation in kt-ft, m²/s or mph-ft; wind in mph, kt or m/s; °F/°C; ft/m; in/mm.
 - **Light / dark mode**: the 🌙 / ☀️ button at the top right switches between them. Under **Display → Theme**
   choose Light, Dark, or Match my device. Dark mode uses a dark basemap; printing is always light.
 - **Colorblind-safe colors** and **Lite mode** (less data; on automatically on phones).
@@ -124,7 +122,7 @@ This is not LVORI. Lavdas ADI and LVORI can be added once their published lookup
 provided (they are only published as chart images).
 
 ## How it works
-A GitHub Action (`.github/workflows/update-data.yml`) checks twice an hour and rebuilds when the live data is 55 minutes old or more, so the site updates about every hour. GitHub sometimes runs its scheduled jobs hours late when it's busy, so `keep_updated.gs` (a Google Apps Script timer, set up once) also starts the workflow every hour and emails you if the site goes 3 hours without updating. It downloads only the needed
+A GitHub Action (`.github/workflows/update-data.yml`) checks every hour and rebuilds when the live data is 2 hours old or more, so the site updates about every 3 hours, and a missed or failed update is retried every hour until it succeeds. GitHub sometimes runs its scheduled jobs hours late when it's busy, so `keep_updated.gs` (a Google Apps Script timer, set up once) also starts the workflow every hour and emails you if the site goes 9 hours without updating. It downloads only the needed
 fields from NOAA's public NBM and HRRR data on AWS, plus NWS alerts, AirNow, EPA and NIFC layers. It finds
 each map cell's time zone, packages everything with `index.html`, and publishes to GitHub Pages.
 Nothing is committed to the repository.
@@ -133,7 +131,7 @@ Nothing is committed to the repository.
 |---|---|
 | `index.html` | The web page |
 | `fetch_data.py` | Downloads and processes all data into `data/` |
-| `.github/workflows/update-data.yml` | Checks twice an hour; runs the script and publishes the site when the data is 55+ minutes old |
+| `.github/workflows/update-data.yml` | Checks hourly; runs the script and publishes the site when the data is 2+ hours old (about every 3 hours) |
 | `keep_updated.gs` | Optional but recommended: run in Google Apps Script; starts the update hourly even when GitHub's scheduler is late (setup steps are at the top of the file) |
 | `create_feedback_form.gs` | Optional: run once in Google Apps Script to create the feedback form (not needed by the site) |
 

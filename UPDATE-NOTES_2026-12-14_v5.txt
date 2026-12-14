@@ -1,0 +1,28 @@
+National Prescribed Fire Burn Planner (EXPERIMENTAL) - file package
+Packaged: December 14, 2026 (version 5)
+Repository: github.com/SWCCFireWx/prescribed-fire-planner
+Site:       https://swccfirewx.github.io/prescribed-fire-planner/
+
+HOW UPDATING WORKS IN THIS VERSION
+  - Every hour, a quick check runs (from GitHub's schedule, and from Google via keep_updated.gs).
+  - The full update runs when the data is 2+ hours old -> about every 3 hours.
+  - If an update fails or is missed, the next hourly check runs it again, every hour until it succeeds.
+  - The red "OUT OF DATE" badge appears only when the data is more than 9 hours old
+    (or NOAA's newest forecast run is more than 24 hours old).
+  - keep_updated.gs emails you at 9 hours.
+  NOTE: GitHub's own schedule has been starting runs only ~2 times a day, so keep_updated.gs is what
+  keeps updates on time. Set it up (steps at the top of keep_updated.gs).
+
+WHAT CHANGED SINCE THE FILES NOW ON GITHUB (Dec 10)
+  v5: red badge at 9 hours (was 3); email at 9 hours; retries hourly until success
+  v4: all winds and gusts at 20 ft, labeled "20-ft" everywhere; 10-m option removed
+  v3: old links ending in "~10m" no longer switch winds to 10 m
+  v2: updates about every 3 hours instead of every hour
+
+FILES TO UPLOAD
+  index.html                          -> Add file -> Upload files -> Commit changes
+  README.md                           -> same upload (optional)
+  .github/workflows/update-data.yml   -> open it on GitHub -> pencil -> replace everything -> Commit changes
+  keep_updated.gs                     -> script.google.com (see its setup steps); if already set up,
+                                         paste this version over it and Save (no need to Run again)
+  (fetch_data.py and create_feedback_form.gs unchanged; included as a backup.)
