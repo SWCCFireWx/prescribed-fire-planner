@@ -67,7 +67,32 @@ DOMAINS = collections.OrderedDict([
 BLOCK = 16                                            # cells per side of a point block
 
 BUCKET = "https://noaa-nbm-grib2-pds.s3.amazonaws.com"
-FHOURS = list(range(1, 49)) + list(range(51, 97, 3)) + list(range(102, 169, 6))
+FHOURS = list(range(1, 49)) + list(range(51, 97, 3)) + list(range(102, 169, 6))   # typical layout (00/06/12/18Z runs)
+MAX_FH = 174   # look this far for a run's files; the timeline is built from what each run actually published
+
+
+def pick_hours(published):
+    """Timeline from the hours a run published: hourly to 48 h, then about every 3 h to 96 h, then about
+    every 6 h to ~7 days. NOAA's later files can sit at different forecast hours depending on the run's
+    start time (they line up with the clock), so this never assumes fixed hours like 51, 54, 57."""
+    hours = []
+    for f in sorted(published):
+        if f <= 48:
+            hours.append(f)
+        elif f <= 96:
+            if not hours or f - hours[-1] >= 3:
+                hours.append(f)
+        elif f <= MAX_FH:
+            if not hours or f - hours[-1] >= 6:
+                hours.append(f)
+    return hours
+
+
+def run_is_complete(hours):
+    """Every hour to 48 h, no gap longer than 6 h after that, and reaching at least 162 h (6.75 days)."""
+    if [h for h in hours if h <= 48] != list(range(1, 49)) or not hours or hours[-1] < 162:
+        return False
+    return all(b - a <= 6 for a, b in zip(hours, hours[1:]))
 HRRR_BUCKET = "https://noaa-hrrr-bdp-pds.s3.amazonaws.com"
 
 NIFC = "https://services3.arcgis.com/T4QMspbfLg3qTGWY/ArcGIS/rest/services"
@@ -722,21 +747,32 @@ def zone_grid(dkey, c, zones):
 # NBM forecast build
 # ---------------------------------------------------------------------------
 def find_cycle(now=None):
-    """Newest NBM run that reaches 7 days; otherwise the newest that reaches 96 h."""
+    """Newest NBM run that has published a complete 7-day timeline; returns (run time, forecast hours).
+
+    NOAA posts a run's files over a period of time, and with NBM v5 some arrive late, so a run can have
+    its first hours while later ones are still missing. The newest complete run is used; if none is
+    complete, the run with the longest timeline (the site records the gap and retries an hour later).
+    """
     now = now or dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
-    fallback = None
+    best, best_hours = None, []
     for back in range(1, 14):
         cyc = now - dt.timedelta(hours=back)
-        if not exists(nbm_url(cyc, FHOURS[0], "co") + ".idx"):
+        if not exists(nbm_url(cyc, 1, "co") + ".idx"):
             continue
-        if exists(nbm_url(cyc, FHOURS[-1], "co") + ".idx"):
-            return cyc
-        if fallback is None and exists(nbm_url(cyc, 96, "co") + ".idx"):
-            fallback = cyc
-    if fallback:
-        print("  no recent 7-day NBM run; using the newest 4-day run", flush=True)
-        return fallback
-    raise RuntimeError("no complete NBM cycle found in the last 13 hours")
+        cand = list(range(1, MAX_FH + 1))
+        with cf.ThreadPoolExecutor(max_workers=12) as ex:
+            published = [f for f, ok in zip(cand, ex.map(lambda f: exists(nbm_url(cyc, f, "co") + ".idx"), cand)) if ok]
+        hours = pick_hours(published)
+        last = hours[-1] if hours else 0
+        print(f"  NBM run {cyc:%Y-%m-%d %HZ}: {len(published)} files published, timeline of {len(hours)} steps to hour {last}", flush=True)
+        if run_is_complete(hours):
+            return cyc, hours
+        if best is None or (hours and hours[-1] > (best_hours[-1] if best_hours else 0)):
+            best, best_hours = cyc, hours
+    if best and best_hours:
+        print(f"  !! no complete 7-day NBM run in the last 13 hours; using {best:%HZ} (to hour {best_hours[-1]})", flush=True)
+        return best, best_hours
+    raise RuntimeError("no NBM run found in the last 13 hours")
 
 
 def get_idx(url):
@@ -1019,9 +1055,9 @@ def build_domain(dkey, c, cycle, times_fh, out, zones):
 
 
 def fetch_forecast(out, domain_keys):
-    cycle = find_cycle()
-    print(f"Using NBM cycle {cycle:%Y-%m-%d %HZ}", flush=True)
-    zones, doms, times_fh = [], {}, None
+    cycle, run_hours = find_cycle()
+    print(f"Using NBM cycle {cycle:%Y-%m-%d %HZ}: {len(run_hours)} steps, hourly to 48 h then to hour {run_hours[-1]}", flush=True)
+    zones, doms, times_fh = [], {}, run_hours
     for dkey in domain_keys:
         try:
             times_fh, doms[dkey] = build_domain(dkey, DOMAINS[dkey], cycle, times_fh, out, zones)
@@ -1029,8 +1065,15 @@ def fetch_forecast(out, domain_keys):
             if dkey == "conus":
                 raise            # CONUS sets the time axis; without it there is no site
             print(f"!! {dkey} failed: {e}", file=sys.stderr, flush=True)
+    # Record gaps: forecast steps with no ventilation data in the Lower 48 (ventilation drives the burn windows).
+    con = doms.get("conus", {}).get("fav", {})
+    gaps = (con.get("vi") or "").count("0") + (0 if run_is_complete(times_fh) else 1)
+    if gaps:
+        print(f"!! this update is incomplete: {gaps} forecast steps without data; the next hourly check will try again", flush=True)
     write_json(out, "manifest.json", {
         "generated": int(time.time()),
+        "complete": gaps == 0,
+        "missing_steps": gaps,
         "source": "NOAA National Blend of Models (NBM) core; HRRR smoke",
         "cycle": cycle.strftime("%Y-%m-%dT%H:00Z"),
         "cycle_epoch": int(cycle.timestamp()),
