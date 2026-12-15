@@ -1,0 +1,50 @@
+name: Keep updating
+
+# GitHub's clock-based scheduler has been starting the hourly "Update data" checks only about twice a
+# day. This workflow is a timer that runs inside GitHub instead: it starts "Update data" once an hour
+# for just under 6 hours (the longest a GitHub job can run), then starts a fresh copy of itself, so the
+# chain keeps going on its own. "Update data" does the full update only when the site's data is about
+# 5 1/2 hours old or more, so the site updates every 6 hours, and a missed or failed update is retried
+# every hour until it succeeds. The schedule below restarts the chain if it ever stops.
+#
+# To pause it: Actions -> Keep updating -> "..." (top right) -> Disable workflow.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */6 * * *"     # backup: restarts the chain if it stopped (GitHub schedules are in UTC)
+  push:
+    branches: [main]
+    paths: [".github/workflows/keep-updating.yml"]
+
+permissions:
+  actions: write               # lets it start "Update data" and itself; nothing else
+  contents: read
+
+concurrency:
+  group: keep-updating         # only one timer runs at a time; extra starts wait or are dropped
+  cancel-in-progress: false
+
+jobs:
+  timer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Start "Update data" every hour (about 5 hours)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            echo "$(date -u '+%Y-%m-%d %H:%MZ'): starting Update data (it skips itself unless the data is ~6 hours old)"
+            gh workflow run update-data.yml --ref main -f force=false \
+              || echo "Couldn't start it this time; trying again in an hour."
+            if [ "$i" -lt 6 ]; then sleep 3540; fi
+          done
+
+      - name: Start the next timer
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run keep-updating.yml --ref main

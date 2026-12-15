@@ -2,15 +2,16 @@ name: Update data
 
 on:
   schedule:
-    # Checks twice an hour; the "check" job runs the full update only when the live site's data
-    # is 55 minutes old or more, so the site updates about every hour. GitHub sometimes delays or
-    # drops scheduled runs when it's busy, so a Google Apps Script timer (keep_updated.gs) also
-    # starts this workflow every hour as a backup. (GitHub schedules are in UTC.)
-    - cron: "7,37 * * * *"
+    # Checks every hour. The "check" job runs the full update only when the live site's data is
+    # 5 h 20 min old or more, so the site updates every 6 hours; if an update is missed or fails,
+    # the next hourly check tries again, every hour until it succeeds.
+    # GitHub's schedule has been starting runs only a couple of times a day, so the "Keep updating"
+    # workflow (keep-updating.yml) also starts this one every hour from inside GitHub. (Schedules are in UTC.)
+    - cron: "37 * * * *"
   workflow_dispatch:
     inputs:
       force:
-        description: "Update even if the data is less than an hour old"
+        description: "Update even if the data is less than 6 hours old"
         type: boolean
         default: true
   push:
@@ -47,7 +48,7 @@ jobs:
           if [ "$gen" -eq 0 ]; then
             echo "Couldn't read the live site's data age: running the full update."
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif [ "$age_min" -ge 55 ]; then
+          elif [ "$age_min" -ge 320 ]; then
             echo "Live site data is $age_min minutes old: running the full update."
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
