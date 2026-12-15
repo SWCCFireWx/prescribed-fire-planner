@@ -122,7 +122,7 @@ This is not LVORI. Lavdas ADI and LVORI can be added once their published lookup
 provided (they are only published as chart images).
 
 ## How it works
-A GitHub Action (`.github/workflows/update-data.yml`) checks every hour and rebuilds when the live data is 2 hours old or more, so the site updates about every 3 hours, and a missed or failed update is retried every hour until it succeeds. GitHub sometimes runs its scheduled jobs hours late when it's busy, so `keep_updated.gs` (a Google Apps Script timer, set up once) also starts the workflow every hour and emails you if the site goes 9 hours without updating. It downloads only the needed
+A GitHub Action (`.github/workflows/update-data.yml`) checks every hour and rebuilds when the live data is about 5½ hours old or more, so the site updates every 6 hours, and a missed or failed update is retried every hour until it succeeds. GitHub's clock-based schedule has been starting runs only a couple of times a day, so a second workflow, `.github/workflows/keep-updating.yml`, acts as a timer inside GitHub: it starts *Update data* every hour for about 5 hours, then restarts itself (a GitHub job can run at most 6 hours). Starting a workflow this way is reliable even when GitHub's schedule isn't. It downloads only the needed
 fields from NOAA's public NBM and HRRR data on AWS, plus NWS alerts, AirNow, EPA and NIFC layers. It finds
 each map cell's time zone, packages everything with `index.html`, and publishes to GitHub Pages.
 Nothing is committed to the repository.
@@ -131,8 +131,8 @@ Nothing is committed to the repository.
 |---|---|
 | `index.html` | The web page |
 | `fetch_data.py` | Downloads and processes all data into `data/` |
-| `.github/workflows/update-data.yml` | Checks hourly; runs the script and publishes the site when the data is 2+ hours old (about every 3 hours) |
-| `keep_updated.gs` | Optional but recommended: run in Google Apps Script; starts the update hourly even when GitHub's scheduler is late (setup steps are at the top of the file) |
+| `.github/workflows/update-data.yml` | Checks hourly; runs the script and publishes the site when the data is ~5½+ hours old (every 6 hours) |
+| `.github/workflows/keep-updating.yml` | Timer inside GitHub: starts *Update data* every hour and restarts itself, so updates don't depend on GitHub's schedule |
 | `create_feedback_form.gs` | Optional: run once in Google Apps Script to create the feedback form (not needed by the site) |
 
 ---
@@ -216,7 +216,8 @@ Open the run log (**Actions → the run → build → "Build site and data"**) a
 | Header shows "⚠ … h old" | Check the Actions tab; rerun **Update data** |
 | Run cancelled at 120 minutes | NOAA downloads slow; rerun. If frequent, raise `timeout-minutes` |
 | Many quick runs that only show a green **check** job | Normal: the hourly check found the data fresh and skipped the full update |
-| Updates run late | GitHub's scheduler can run hours late when busy. Set up `keep_updated.gs` (it starts the update hourly from Google). To update right away: **Actions → Update data → Run workflow** |
+| Updates run late | Check **Actions → Keep updating**: one run should be in progress (yellow) at all times. If not, click **Run workflow** there. To update the site right away: **Actions → Update data → Run workflow** |
+| Many short runs in Actions | Normal: *Keep updating* starts *Update data* hourly, and most of those finish in seconds because the data is still fresh. Each *Keep updating* run lasts about 5 hours |
 | Scheduled runs stopped | GitHub pauses schedules after 60 days with no repo activity: **Actions → Update data → Enable workflow** |
 
 ## Data sources

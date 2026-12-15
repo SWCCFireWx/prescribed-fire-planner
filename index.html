@@ -2445,7 +2445,7 @@ function renderInfo() {
   </ol>
 
   <h3 id="i-data">Data and updates</h3>
-  <p>The site rebuilds about every 3 hours, and if an update is missed it tries again every hour until it succeeds. This forecast: <b>${run}</b> · ${smk}. NOAA publishes the full 7-day NBM run only a few times a day; each rebuild picks up the newest one, along with fresh HRRR smoke, alerts, AirNow and fire perimeters.</p>
+  <p>The site rebuilds every 6 hours, and if an update is missed it tries again every hour until it succeeds. This forecast: <b>${run}</b> · ${smk}. NOAA publishes the full 7-day NBM run only a few times a day; each rebuild picks up the newest one, along with fresh HRRR smoke, alerts, AirNow and fire perimeters.</p>
   <p><b>Last updated</b> appears at the top of the page next to the coverage area. Click it for details (forecast runs, perimeters, the latest update run). It turns <b style="color:#c62828">red and says OUT OF DATE</b> only when the data is more than ${STALE_H} hours old or the NBM run is more than ${NBM_STALE_H} hours old. If a single update fails, the badge stays normal (the next try is an hour later), and the failure shows in the badge's details. The page checks GitHub's public Actions status for that; if GitHub can't be reached, the age checks still apply.</p>
   <table><thead><tr><th>Data</th><th>Source</th><th>Updates</th></tr></thead><tbody>
     <tr><td>Weather forecast (mixing height, transport wind, wind, gusts, temperature, RH, precipitation, wetting rain, lightning, sky cover)</td><td>NOAA National Blend of Models (NBM): 2.5-km CONUS, 3-km Alaska, Hawaii and Puerto Rico grids</td><td>Newest run every 3 h. Out to 7 days: hourly to 48 h, 3-hourly to 4 days, 6-hourly to 7 days</td></tr>
@@ -2592,7 +2592,7 @@ function renderInfo() {
 
 
 // ================================================================= "last updated" status
-// The site rebuilds about every 3 hours (retried every hour until it succeeds). It's OUT OF DATE when the newest data
+// The site rebuilds every 6 hours (retried every hour until it succeeds). It's OUT OF DATE when the newest data
 // is more than 9 hours old or the NBM run
 // is more than 14 hours old, or GitHub reports that the latest update run failed (a failed run publishes
 // nothing, so the page asks GitHub's public Actions API; if that can't be reached, the age checks still apply).
@@ -2633,7 +2633,7 @@ async function updateStatus() {
   if (pu) lines.push(`<b>Fire perimeters:</b> ${zT(pu)}`);
   const missingDoms = ["conus", "ak", "hi", "pr"].filter(d => !S.D[d]);
   if (missingDoms.length) lines.push(`<span class="bad">Not in this update: ${missingDoms.map(d => FIXED_REGIONS[d].label).join(", ")}</span>`);
-  lines.push(`The site updates about every 3 hours, and if an update is missed it tries again every hour until it succeeds. It's marked <b>out of date</b> only once the data is over ${STALE_H} hours old.`);
+  lines.push(`The site updates every 6 hours, and if an update is missed it tries again every hour until it succeeds. It's marked <b>out of date</b> only once the data is over ${STALE_H} hours old.`);
   if (gh) lines.push(`<b>Latest update run:</b> ${gh.conclusion ? (failed ? `<span class="bad">failed</span>` : esc(gh.conclusion)) + (gh.at ? ` at ${longT(gh.at, myZ)}` : "") : "none yet"}${gh.running ? " · a new run is in progress" : ""}${gh.url ? ` · <a href="${esc(gh.url)}" target="_blank" rel="noopener">view run</a>` : ""}`);
   if (stale) {
     lines.unshift(`<span class="bad">⚠ OUT OF DATE.</span> ${ageH > STALE_H ? (failed ? "Recent updates failed, so this page is still showing older data." : "No successful update for over " + STALE_H + " hours.") : `The site is updating, but the newest NOAA forecast it could find is ${Math.round(nbmH)} hours old.`} Don't rely on these forecasts until it updates. Site maintainers: check the Actions tab.`);
