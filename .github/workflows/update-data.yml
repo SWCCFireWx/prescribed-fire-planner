@@ -3,8 +3,8 @@ name: Update data
 on:
   schedule:
     # Checks every hour. The "check" job runs the full update only when the live site's data is
-    # 5 h 20 min old or more, so the site updates every 6 hours; if an update is missed or fails,
-    # the next hourly check tries again, every hour until it succeeds.
+    # 5 h 20 min old or more, so the site updates every 6 hours; if an update is missed, fails, or comes
+    # out with forecast hours missing, the next hourly check tries again, every hour until it succeeds.
     # GitHub's schedule has been starting runs only a couple of times a day, so the "Keep updating"
     # workflow (keep-updating.yml) also starts this one every hour from inside GitHub. (Schedules are in UTC.)
     - cron: "37 * * * *"
@@ -43,10 +43,13 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/manifest.json"
-          gen=$(curl -fsSL --max-time 30 "$url" | python3 -c 'import sys, json; print(int(json.load(sys.stdin).get("generated", 0)))' 2>/dev/null || echo 0)
+          read gen complete <<< "$(curl -fsSL --max-time 30 "$url" | python3 -c 'import sys, json; m = json.load(sys.stdin); print(int(m.get("generated", 0)), "no" if m.get("complete") is False else "yes")' 2>/dev/null || echo "0 yes")"
           age_min=$(( ( $(date +%s) - gen ) / 60 ))
           if [ "$gen" -eq 0 ]; then
             echo "Couldn't read the live site's data age: running the full update."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "$complete" = "no" ] && [ "$age_min" -ge 50 ]; then
+            echo "The last update was missing some forecast hours: running the full update again."
             echo "run=true" >> "$GITHUB_OUTPUT"
           elif [ "$age_min" -ge 320 ]; then
             echo "Live site data is $age_min minutes old: running the full update."
