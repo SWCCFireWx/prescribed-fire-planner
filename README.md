@@ -122,7 +122,7 @@ This is not LVORI. Lavdas ADI and LVORI can be added once their published lookup
 provided (they are only published as chart images).
 
 ## How it works
-A GitHub Action (`.github/workflows/update-data.yml`) checks every hour and rebuilds when the live data is about 5½ hours old or more, so the site updates every 6 hours, and a missed or failed update is retried every hour until it succeeds. GitHub's clock-based schedule has been starting runs only a couple of times a day, so a second workflow, `.github/workflows/keep-updating.yml`, acts as a timer inside GitHub: it starts *Update data* every hour for about 5 hours, then restarts itself (a GitHub job can run at most 6 hours). Starting a workflow this way is reliable even when GitHub's schedule isn't. It downloads only the needed
+A GitHub Action (`.github/workflows/update-data.yml`) uses only the 00Z, 06Z, 12Z and 18Z NBM runs (the in-between hourly runs leave out mixing height and transport wind past 48 hours). It checks every hour and rebuilds as soon as NOAA has finished posting a run newer than the one on the site, so the site updates every 6 hours, and a missed or failed update is retried every hour until it succeeds. GitHub's clock-based schedule has been starting runs only a couple of times a day, so a second workflow, `.github/workflows/keep-updating.yml`, acts as a timer inside GitHub: it starts *Update data* every hour for about 5 hours, then restarts itself (a GitHub job can run at most 6 hours). Starting a workflow this way is reliable even when GitHub's schedule isn't. It downloads only the needed
 fields from NOAA's public NBM and HRRR data on AWS, plus NWS alerts, AirNow, EPA and NIFC layers. It finds
 each map cell's time zone, packages everything with `index.html`, and publishes to GitHub Pages.
 Nothing is committed to the repository.
@@ -131,7 +131,7 @@ Nothing is committed to the repository.
 |---|---|
 | `index.html` | The web page |
 | `fetch_data.py` | Downloads and processes all data into `data/` |
-| `.github/workflows/update-data.yml` | Checks hourly; runs the script and publishes the site when the data is ~5½+ hours old (every 6 hours) |
+| `.github/workflows/update-data.yml` | Checks hourly; runs the script and publishes the site when a newer 00/06/12/18Z NBM run is posted (every 6 hours) |
 | `.github/workflows/keep-updating.yml` | Timer inside GitHub: starts *Update data* every hour and restarts itself, so updates don't depend on GitHub's schedule |
 | `create_feedback_form.gs` | Optional: run once in Google Apps Script to create the feedback form (not needed by the site) |
 

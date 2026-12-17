@@ -746,17 +746,55 @@ def zone_grid(dkey, c, zones):
 # ---------------------------------------------------------------------------
 # NBM forecast build
 # ---------------------------------------------------------------------------
+# Fields every forecast step must carry. Ventilation needs MIXHT and TRWSPD. Some NBM runs (the in-between
+# hourly runs) publish files past 48 h without them, so those runs show "no data" after day 2.
+NEEDED = {"MIXHT": ":MIXHT:", "TRWSPD": ":TRWSPD:", "TRWDIR": ":TRWDIR:", "WIND": ":WIND:10 m above ground:",
+          "GUST": ":GUST:10 m above ground:", "TMP": ":TMP:2 m above ground:", "RH": ":RH:2 m above ground:"}
+
+
+MAIN_CYCLES = (0, 6, 12, 18)   # the only NBM runs used
+
+
+def missing_fields(cyc, fh):
+    """Fields from NEEDED that forecast hour fh of this run lacks (None if the inventory can't be read)."""
+    try:
+        rows = get_idx(nbm_url(cyc, fh, "co"))
+    except Exception:
+        return None
+    if not rows:
+        return None
+    return [k for k, pat in NEEDED.items() if not any(pat in l and _plain(l) for _, _, l in rows)]
+
+
+def run_has_fields(cyc, hours):
+    """Check a few files across the run (start, just past 48 h, ~4 days, the end) for every needed field."""
+    probe = sorted({hours[0], next((h for h in hours if h > 48), hours[-1]),
+                    min(hours, key=lambda h: abs(h - 96)), hours[-1]})
+    bad = {}
+    for fh in probe:
+        m = missing_fields(cyc, fh)
+        if m is None or m:
+            bad[fh] = m or ["inventory unreadable"]
+    if bad:
+        print(f"  NBM run {cyc:%Y-%m-%d %HZ} skipped: files lack needed fields {bad}", flush=True)
+    return not bad
+
+
 def find_cycle(now=None):
-    """Newest NBM run that has published a complete 7-day timeline; returns (run time, forecast hours).
+    """Newest 00Z, 06Z, 12Z or 18Z NBM run that has published a complete 7-day timeline with every needed field;
+    returns (run time, forecast hours). Only these four runs are used: the in-between hourly runs leave out
+    mixing height and transport wind past 48 hours.
 
     NOAA posts a run's files over a period of time, and with NBM v5 some arrive late, so a run can have
     its first hours while later ones are still missing. The newest complete run is used; if none is
     complete, the run with the longest timeline (the site records the gap and retries an hour later).
     """
     now = now or dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
-    best, best_hours = None, []
-    for back in range(1, 14):
+    best, best_hours, best_score = None, [], None
+    for back in range(1, 25):
         cyc = now - dt.timedelta(hours=back)
+        if cyc.hour not in MAIN_CYCLES:
+            continue
         if not exists(nbm_url(cyc, 1, "co") + ".idx"):
             continue
         cand = list(range(1, MAX_FH + 1))
@@ -765,14 +803,19 @@ def find_cycle(now=None):
         hours = pick_hours(published)
         last = hours[-1] if hours else 0
         print(f"  NBM run {cyc:%Y-%m-%d %HZ}: {len(published)} files published, timeline of {len(hours)} steps to hour {last}", flush=True)
-        if run_is_complete(hours):
+        if not hours:
+            continue
+        good = run_has_fields(cyc, hours)
+        if good and run_is_complete(hours):
             return cyc, hours
-        if best is None or (hours and hours[-1] > (best_hours[-1] if best_hours else 0)):
-            best, best_hours = cyc, hours
+        # fallback: prefer runs that carry every field, then the longest timeline
+        score = (good, hours[-1])
+        if best is None or score > best_score:
+            best, best_hours, best_score = cyc, hours, score
     if best and best_hours:
-        print(f"  !! no complete 7-day NBM run in the last 13 hours; using {best:%HZ} (to hour {best_hours[-1]})", flush=True)
+        print(f"  !! no complete 7-day 00/06/12/18Z NBM run in the last 24 hours; using {best:%HZ} (to hour {best_hours[-1]})", flush=True)
         return best, best_hours
-    raise RuntimeError("no NBM run found in the last 13 hours")
+    raise RuntimeError("no 00/06/12/18Z NBM run found in the last 24 hours")
 
 
 def get_idx(url):
