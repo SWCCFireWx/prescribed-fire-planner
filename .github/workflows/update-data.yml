@@ -2,9 +2,10 @@ name: Update data
 
 on:
   schedule:
-    # Checks every hour. The "check" job runs the full update only when the live site's data is
-    # 5 h 20 min old or more, so the site updates every 6 hours; if an update is missed, fails, or comes
-    # out with forecast hours missing, the next hourly check tries again, every hour until it succeeds.
+    # Checks every hour. The site uses only the 00Z, 06Z, 12Z and 18Z NBM runs. The "check" job runs the
+    # full update when NOAA has finished posting a run newer than the one on the site, so the site updates
+    # every 6 hours; if an update is missed, fails, or comes out with forecast hours missing, the next
+    # hourly check tries again, every hour until it succeeds.
     # GitHub's schedule has been starting runs only a couple of times a day, so the "Keep updating"
     # workflow (keep-updating.yml) also starts this one every hour from inside GitHub. (Schedules are in UTC.)
     - cron: "37 * * * *"
@@ -43,19 +44,32 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           url="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/manifest.json"
-          read gen complete <<< "$(curl -fsSL --max-time 30 "$url" | python3 -c 'import sys, json; m = json.load(sys.stdin); print(int(m.get("generated", 0)), "no" if m.get("complete") is False else "yes")' 2>/dev/null || echo "0 yes")"
+          read gen complete cyc <<< "$(curl -fsSL --max-time 30 "$url" | python3 -c 'import sys, json; m = json.load(sys.stdin); print(int(m.get("generated", 0)), "no" if m.get("complete") is False else "yes", int(m.get("cycle_epoch", 0)))' 2>/dev/null || echo "0 yes 0")"
           age_min=$(( ( $(date +%s) - gen ) / 60 ))
+          # Newest 00/06/12/18Z NBM run whose 7-day file is posted (NOAA posts a run over 3-4 hours).
+          newest=0
+          for back in $(seq 1 24); do
+            t=$(( ( $(date +%s) / 3600 - back ) * 3600 ))
+            h=$(date -u -d "@$t" +%H)
+            case "$h" in 00|06|12|18) ;; *) continue ;; esac
+            f="https://noaa-nbm-grib2-pds.s3.amazonaws.com/blend.$(date -u -d "@$t" +%Y%m%d)/$h/core/blend.t${h}z.core.f168.co.grib2.idx"
+            if curl -fsI --max-time 20 "$f" > /dev/null 2>&1; then newest=$t; break; fi
+          done
+          [ "$newest" -gt 0 ] && echo "Newest posted NBM run: $(date -u -d "@$newest" +'%Y-%m-%d %HZ'); site has: $( [ "$cyc" -gt 0 ] && date -u -d "@$cyc" +'%Y-%m-%d %HZ' || echo unknown)"
           if [ "$gen" -eq 0 ]; then
             echo "Couldn't read the live site's data age: running the full update."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "$newest" -gt "$cyc" ]; then
+            echo "A newer NBM run is posted: running the full update."
             echo "run=true" >> "$GITHUB_OUTPUT"
           elif [ "$complete" = "no" ] && [ "$age_min" -ge 50 ]; then
             echo "The last update was missing some forecast hours: running the full update again."
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif [ "$age_min" -ge 320 ]; then
+          elif [ "$age_min" -ge 380 ]; then
             echo "Live site data is $age_min minutes old: running the full update."
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Live site data is only $age_min minutes old: skipping (this is normal)."
+            echo "The site already has the newest NBM run ($age_min minutes old): skipping (this is normal)."
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
