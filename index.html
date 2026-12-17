@@ -724,6 +724,10 @@ function buildLocalTables() {
   // night key = date of the evening the night starts on; null outside 6 PM - 8 AM local
   S.NK = S.zones.map((z, zi) => S.times.map((e, t) => { const h = S.LH[zi][t]; return (h >= 18 || h < 8) ? dayKey(e - 8 * 3600, z) : null; }));
 }
+function burnSpan(d, key) {   // steps in this local day, plus the step before it (a 3- or 6-h step can run past midnight)
+  const ts = dayTimes(d, key); if (ts.length && ts[0] > 0) ts.unshift(ts[0] - 1); return ts;
+}
+const burnNeed = ts => [...new Set(ts.flatMap(t => t + 1 < S.N && S.dur[t] > 1 ? [t, t + 1] : [t]))];
 function dayTimes(d, key) { const out = []; for (let t = 0; t < S.N; t++) if (S.D[d].zones.some(z => S.DK[z][t] === key)) out.push(t); return out; }
 function nightTimes(d, key) { const out = []; for (let t = 0; t < S.N; t++) if (S.D[d].zones.some(z => S.NK[z][t] === key)) out.push(t); return out; }
 function selectedNight() { const h = localHour(S.times[S.t], S.tz1); return h < 8 ? dayKey(S.times[S.t] - 8 * 3600, S.tz1) : S.dayKeys1[S.t]; }
@@ -924,6 +928,17 @@ function checkCrit(v, hour, C, alert) {
   if (isOn(C, "hdw") && hdwOf(v.t, v.rh, v.ws) > C.hdwMax) return "Hot-Dry-Windy";
   return null;
 }
+// Beyond 48 h the NBM comes in 3- and 6-hour steps. Burn hours are counted one hour at a time, with each hour's
+// weather blended in a straight line between the step it falls in and the next one, so counts are not lumped into
+// 3- or 6-hour blocks that depend on where a step happens to start.
+const BLEND = ["vi", "pop", "cwr", "ltg", "ws", "wg", "rh", "smk", "t"];
+function blendVals(a, b, f) {
+  if (!(f > 0) || !b) return a;
+  const v = {};
+  for (const k of BLEND) { const x = a[k], y = b[k]; v[k] = Number.isNaN(x) || x === undefined ? x : Number.isNaN(y) || y === undefined ? x : x + (y - x) * f; }
+  return v;
+}
+const inHours = (hour, C) => !C.day || (hour >= C.h0 && hour < C.h1);
 function stepHours(t, hour, C = S.crit) { const du = S.dur[t]; return C.day ? Math.max(0, Math.min(du, C.h1 - hour)) : du; }
 function cellReason(d, t, c) {
   const C = S.crit, z = S.D[d].tz[c], m = C.noAlerts !== false ? alertMask(d, t) : null;
@@ -938,7 +953,7 @@ function needs(layer, t, doms) {
   for (const d of doms) {
     if (L.field) add(d, [L.field], [t]);
     else if (layer === "burn") add(d, burnFields(C), [t]);
-    else if (layer === "burnhrs") add(d, burnFields(C), dayTimes(d, S.dayKeys1[t]));
+    else if (layer === "burnhrs") add(d, burnFields(C), burnNeed(burnSpan(d, S.dayKeys1[t])));
     else if (layer === "qpf24") add(d, ["qpf"], S.times.map((e, i) => i).filter(i => S.times[i] > S.times[t] && S.times[i] <= S.times[t] + 86400));
     else if (layer === "conf_vent") add(d, ["vi", "vsd"], [t]);
     else if (layer === "conf_wind") add(d, ["ws", "wsd"], [t]);
@@ -968,18 +983,27 @@ function layerGrid(layer, d, t) {
     g = new Float32Array(n);
     for (let c = 0; c < n; c++) { const r = cellReason(d, t, c); g[c] = r === "no data" ? NaN : r === null ? 1 : 0; }
   } else if (layer === "burnhrs") {
-    const key1 = S.dayKeys1[t], ts = dayTimes(d, key1);
-    if (!ready(burnFields(C), ts)) return null;
+    const key1 = S.dayKeys1[t], ts = burnSpan(d, key1), fs = burnFields(C);
+    if (!ready(fs, burnNeed(ts))) return null;
     g = new Float32Array(n).fill(NaN);
+    const inside = C.day ? C.h0 : 0;
+    const vals = (tt, c) => { const v = {}; for (const f of fs) v[f] = fv(d, f, tt, c); return v; };
     for (const tt of ts) {
       if (!frameNow(d, "vi", tt)) continue;
+      const du = Math.max(1, Math.round(S.dur[tt])), nx = tt + 1 < S.N && du > 1 && frameNow(d, "vi", tt + 1) ? tt + 1 : -1;
+      const m = C.noAlerts !== false ? alertMask(d, tt) : null;
       for (let c = 0; c < n; c++) {
-        const z = D.tz[c];
-        if (S.DK[z][tt] !== key1) continue;
-        const r = cellReason(d, tt, c);
-        if (r === "no data") continue;
+        const z = D.tz[c], h0 = S.LH[z][tt], k0 = S.DK[z][tt] === key1, k1 = nx >= 0 && S.DK[z][tt + 1] === key1;
+        if (!k0 && !(tt + 1 < S.N && S.DK[z][tt + 1] === key1 && h0 + du > 24)) continue;
+        const a = vals(tt, c);
+        if (Number.isNaN(a.vi)) continue;
         if (Number.isNaN(g[c])) g[c] = 0;
-        if (r === null) g[c] += stepHours(tt, S.LH[z][tt]);
+        const b = nx >= 0 ? vals(nx, c) : null, al = m ? m[c] : 0;
+        for (let k = 0; k < du; k++) {
+          const hk = h0 + k, inDay = hk < 24 ? k0 : (k1 || S.DK[z][tt + 1] === key1);
+          if (!inDay || !inHours(hk % 24, C)) continue;
+          if (checkCrit(blendVals(a, b, k / du), inside, C, al) === null) g[c] += 1;
+        }
       }
     }
   } else if (layer === "qpf24") {
@@ -1450,12 +1474,34 @@ function sensitiveNear(lat, lon) {   // PM2.5 nonattainment areas within 60 mile
   scan(S.naa, "PM2.5 nonattainment area");
   return out.sort((a, b) => a.dist - b.dist);
 }
-function computeWindows(P, C) {
-  const meets = S.times.map((e, t) => pointReason(P, t, C) === null), wins = []; let cur = null;
+// One entry per clock hour across the forecast: which step it falls in, its local hour and day, and whether it meets
+// the criteria, with weather blended between steps (see blendVals). Used by the calendar, windows, charts and summaries.
+function pointHours(P, C) {
+  const tz = P.zone, H = [], inside = C.day ? C.h0 : 0;
+  const one = (Q, t, f, al) => { const b = f > 0 && t + 1 < S.N ? pointVals(Q, t + 1) : null; return blendVals(pointVals(Q, t), b, f); };
   for (let t = 0; t < S.N; t++) {
-    if (!meets[t]) continue;
-    if (cur && cur.end === t - 1) cur.end = t; else { cur = { start: t, end: t }; wins.push(cur); }
+    const du = Math.max(1, Math.round(S.dur[t])), al = alertFlagAt(P.alerts, t);
+    for (let k = 0; k < du; k++) {
+      const e = S.times[t] + k * 3600, f = k / du, hour = localHour(e, tz), v = one(P, t, f);
+      let fails = failList(v, hour, C, al);
+      if (P.samples && !fails.includes("no data")) {
+        const set = new Set(fails);
+        P.samples.forEach(Q => failList(one(Q, t, f), hour, C, alertFlagAt(Q.alerts, t)).forEach(x => { if (x !== "no data") set.add(x); }));
+        fails = [...set];
+      }
+      const ok = !fails.length && inHours(hour, C);
+      H.push({ e, t, hour, dk: dayKey(e, tz), fails, ok });
+    }
   }
+  return H;
+}
+function computeWindows(P, C) {
+  const H = P.H = pointHours(P, C), meets = new Array(S.N).fill(false), wins = []; let cur = null;
+  H.forEach((h, i) => {
+    if (!h.ok) return;
+    meets[h.t] = true;
+    if (cur && cur.i1 === i - 1) { cur.i1 = i; cur.end = h.t; } else { cur = { i0: i, i1: i, start: h.t, end: h.t }; wins.push(cur); }
+  });
   wins.forEach(w => {
     let peak = -Infinity, u = 0, v = 0, minConf = 101, tlo = Infinity, thi = -Infinity;
     for (let t = w.start; t <= w.end; t++) {
@@ -1466,8 +1512,8 @@ function computeWindows(P, C) {
       const sd = P.V.vsd[t], T = S.VENT[C.vcat].min;
       if (!Number.isNaN(sd) && isOn(C, "vent")) minConf = Math.min(minConf, 100 * (sd > 0 ? 1 - Phi((T - P.V.vi[t]) / sd) : +(P.V.vi[t] >= T)));
     }
-    w.a = S.times[w.start];
-    w.b = S.times[w.end] + stepHours(w.end, localHour(S.times[w.end], P.zone), C) * 3600;
+    w.a = H[w.i0].e;
+    w.b = H[w.i1].e + 3600;
     w.peak = peak; w.conf = minConf <= 100 ? minConf : null; w.tlo = tlo < Infinity ? tlo : null; w.thi = thi > -Infinity ? thi : null;
     const twd = (Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360, downwind = (twd + 180) % 360;
     w.downwind = (u || v) ? downwind : null;
@@ -1537,8 +1583,10 @@ function skyWord(p, day) {
 }
 function hoursRanges(P, ts, C) {   // "10 AM–2 PM, 4 PM–5 PM" for steps meeting criteria in this period
   const tz = P.zone, segs = []; let a = null, b = null, tot = 0;
-  ts.forEach(t => { if (P.meets && P.meets[t]) { const h = stepHours(t, localHour(S.times[t], tz), C); if (h <= 0) return; tot += h; const e0 = S.times[t], e1 = e0 + h * 3600;
-    if (a != null && Math.abs(e0 - b) < 60) b = e1; else { if (a != null) segs.push([a, b]); a = e0; b = e1; } } });
+  if (!ts.length || !P.H) return { tot, txt: "" };
+  const lo = S.times[ts[0]], hi = S.times[ts[ts.length - 1]] + S.dur[ts[ts.length - 1]] * 3600;
+  P.H.forEach(h => { if (!h.ok || h.e < lo || h.e >= hi) return; tot += 1; const e0 = h.e, e1 = e0 + 3600;
+    if (a != null && Math.abs(e0 - b) < 60) b = e1; else { if (a != null) segs.push([a, b]); a = e0; b = e1; } });
   if (a != null) segs.push([a, b]);
   return { tot, txt: segs.map(([x, y]) => `${shortT(x, tz)}–${shortT(y, tz)}`).join(", ") };
 }
@@ -1642,7 +1690,7 @@ function calendarHtml(P, C) {
     const dk = dayKey(he, tz), h = localHour(he, tz);
     if (!rows[dk]) { rows[dk] = { e: he, cells: new Array(24).fill(null) }; order.push(dk); }
     if (he < S.times[0] || he >= S.times[t] + S.dur[t] * 3600) continue;
-    const fl = cache[t] || (cache[t] = pointFails(P, t, C));
+    const hh = P.H && P.H.find(x => x.e === he), fl = hh ? hh.fails : (cache[t] || (cache[t] = pointFails(P, t, C)));
     let cls, why;
     if (fl.includes("no data")) { cls = "nd"; why = "no data"; }
     else if (C.day && (h < C.h0 || h >= C.h1)) { cls = "off"; why = "outside your burn hours" + (fl.length ? "; also fails: " + fl.join(", ") : ""); }
@@ -1757,8 +1805,8 @@ function buildDetail() {
     if (!Number.isNaN(P.V.smk[t])) r.smk = Math.max(r.smk || 0, P.V.smk[t]);
     r.cwr = mx([r.cwr, fz(P.V.cwr, t)]); r.ltg = mx([r.ltg, fz(P.V.ltg, t)]); r.sky.push(fz(P.V.sky, t)); r.hdw = mx([r.hdw, hdwOf(P.V.t[t], P.V.rh[t], P.V.ws[t])]);
     if (!Number.isNaN(P.V.t[t])) { r.thi = r.thi == null ? P.V.t[t] : Math.max(r.thi, P.V.t[t]); r.tlo = r.tlo == null ? P.V.t[t] : Math.min(r.tlo, P.V.t[t]); }
-    if (meets[t]) r.burn += stepHours(t, hr, C);
   }
+  P.H.forEach(h => { if (h.ok && days[h.dk]) days[h.dk].burn += 1; });
   const nights = {};
   for (let t = 0; t < S.N; t++) {
     const e = S.times[t], h = localHour(e, tz); if (!(h >= 18 || h < 8)) continue;
@@ -1877,8 +1925,8 @@ const shadePlugin = {
     const P = S.point; if (!P || !P.meets) return;
     const { ctx, chartArea: a, scales: { x } } = chart;
     const K = chartPal(); ctx.save(); ctx.fillStyle = K.meets;
-    for (let t = 0; t < S.N; t++) if (P.meets[t]) {
-      const x0 = x.getPixelForValue(S.times[t]), x1 = x.getPixelForValue(S.times[t] + stepHours(t, localHour(S.times[t], P.zone)) * 3600);
+    for (const h of P.H || []) if (h.ok) {
+      const x0 = x.getPixelForValue(h.e), x1 = x.getPixelForValue(h.e + 3600);
       ctx.fillRect(Math.max(a.left, x0), a.top, Math.min(a.right, x1) - Math.max(a.left, x0), a.bottom - a.top);
     }
     ctx.fillStyle = K.alert;
